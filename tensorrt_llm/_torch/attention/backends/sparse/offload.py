@@ -548,6 +548,7 @@ class SparseOffloadCacheMixin(_SparseOffloadManagerBase):
         *,
         unit_tokens: int,
         selection_id: int | None = None,
+        wide_probe: bool = False,
     ) -> SparseCacheConfig:
         """Return an offloaded layer's sparse fetch path in the manager config ``config``.
 
@@ -556,7 +557,7 @@ class SparseOffloadCacheMixin(_SparseOffloadManagerBase):
         hold in this device's shared memory when a request feeds a step several queries.
         """
         assert self._sparse_kv_offload is not None
-        return sparse_cache_config(
+        cache = sparse_cache_config(
             num_selected_units=self._sparse_offload_topk,
             unit_tokens=unit_tokens,
             tokens_per_block=self.tokens_per_block,
@@ -564,8 +565,12 @@ class SparseOffloadCacheMixin(_SparseOffloadManagerBase):
             max_in_flight_tokens=config.sparse_max_in_flight_tokens,
             selection_id=selection_id,
             queries_per_request=config.sparse_queries_per_request,
-            max_resolvable_entries=sparse_resolve_max_cache_entries,
+            max_resolvable_entries=lambda width, in_flight: sparse_resolve_max_cache_entries(
+                width, in_flight, wide_probe
+            ),
         )
+        cache.wide_probe = wide_probe
+        return cache
 
     def get_sparse_offload_scratch_bytes(self, config: KVCacheManagerConfig) -> int:
         """Return the device bytes of the attention metadata's sparse offload state.

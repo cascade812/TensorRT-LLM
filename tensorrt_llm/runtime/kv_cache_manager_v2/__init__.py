@@ -93,6 +93,7 @@ HalfOpenRange = _cpp.HalfOpenRange
 HostCacheTierConfig = _cpp.HostCacheTierConfig
 HostMemBackingConfig = _cpp.HostMemBackingConfig
 live_slab_bytes = _cpp.live_slab_bytes
+SPARSE_MAX_COMPACT_UNIT_ORDINAL = _cpp.SPARSE_MAX_COMPACT_UNIT_ORDINAL
 SPARSE_MAX_CACHE_ENTRIES = _cpp.SPARSE_MAX_CACHE_ENTRIES
 SPARSE_FLUSH_RANGE_FIELDS = _cpp.SPARSE_FLUSH_RANGE_FIELDS
 sparse_max_in_flight_units = _cpp.sparse_max_in_flight_units
@@ -268,6 +269,7 @@ __all__ = [
     "HostMemBackingConfig",
     "live_slab_bytes",
     "SPARSE_MAX_CACHE_ENTRIES",
+    "SPARSE_MAX_COMPACT_UNIT_ORDINAL",
     "SPARSE_FLUSH_RANGE_FIELDS",
     "sparse_max_in_flight_units",
     "sparse_resolve_max_cache_entries",

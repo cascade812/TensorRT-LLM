@@ -1835,21 +1835,22 @@ void KvCacheManagerV2Bindings::initBindings(nb::module_& m)
         .def("validate", &kv::RemoteCacheTierConfig::validate) DEF_COPY(kv::RemoteCacheTierConfig);
 
     nb::class_<kv::SparseCacheConfig>(m, "SparseCacheConfig")
-        .def(nb::init<int, int, int, std::optional<int>, bool>(), nb::arg("num_selected_blocks"),
+        .def(nb::init<int, int, int, std::optional<int>, bool, bool>(), nb::arg("num_selected_blocks"),
             nb::arg("max_cached_units"), nb::arg("unit_tokens"), nb::arg("selection_id").none() = nb::none(),
-            nb::arg("include_partial_units") = false)
+            nb::arg("include_partial_units") = false, nb::arg("wide_probe") = false)
         .def_rw("num_selected_blocks", &kv::SparseCacheConfig::numSelectedBlocks)
         .def_rw("max_cached_units", &kv::SparseCacheConfig::maxCachedUnits)
         .def_rw("unit_tokens", &kv::SparseCacheConfig::unitTokens)
         .def_rw("include_partial_units", &kv::SparseCacheConfig::includePartialUnits)
-        .def_prop_ro(
-            "max_unit_ordinal", [](kv::SparseCacheConfig const&) { return kv::SparseCacheConfig::kMaxUnitOrdinal; },
+        .def_rw("wide_probe", &kv::SparseCacheConfig::wideProbe)
+        .def_prop_ro("max_unit_ordinal", &kv::SparseCacheConfig::maxUnitOrdinal,
             "Largest zero-based unit ordinal supported by the sparse probe index.")
         .def_rw("selection_id", &kv::SparseCacheConfig::selectionId,
             "Layers whose selection is one selection share this id, and with it one resident "
             "set and one resolve. None means the layer selects for itself: it is read as the "
             "layer's own id, so a layer that names nothing never shares, and no explicit id "
             "may name a layer that named nothing.") DEF_COPY(kv::SparseCacheConfig);
+    m.attr("SPARSE_MAX_COMPACT_UNIT_ORDINAL") = kv::SparseCacheConfig::kMaxUnitOrdinal;
     m.attr("SPARSE_MAX_CACHE_ENTRIES") = kv::SparseCacheConfig::kMaxCacheEntries;
     m.attr("SPARSE_FLUSH_RANGE_FIELDS") = kv::kFlushRangeFields;
     m.def(
@@ -1861,7 +1862,7 @@ void KvCacheManagerV2Bindings::initBindings(nb::module_& m)
         },
         nb::arg("max_in_flight_tokens"), nb::arg("unit_tokens"));
     m.def("sparse_resolve_max_cache_entries", &kv::sparseResolveMaxCacheEntries, nb::arg("selection_width"),
-        nb::arg("max_in_flight_units"),
+        nb::arg("max_in_flight_units"), nb::arg("wide_probe") = false,
         "The most entries one selection's cache may hold for its resolve to fit the current device's "
         "shared memory, and at most the entries the probe can name; 0 when no cache fits beside the row. "
         "Asks the device, so a CUDA context must be current.");
@@ -2780,10 +2781,11 @@ void KvCacheManagerV2Bindings::initBindings(nb::module_& m)
         [](std::vector<int32_t> const& residentOrdinal, std::vector<int32_t> const& entryAge, int numLayers,
             int entriesPerLayer, std::vector<int32_t> const& selected, int selectionWidth,
             std::vector<int32_t> const& historyUnits, std::vector<int32_t> const& capacityUnits, int maxInFlightUnits,
-            std::vector<int32_t> const& inactiveRows)
+            std::vector<int32_t> const& inactiveRows, bool wideProbe)
         {
             auto r = kv::KvCacheIntrospection::sparseResolve(residentOrdinal, entryAge, numLayers, entriesPerLayer,
-                selected, selectionWidth, historyUnits, capacityUnits, maxInFlightUnits, inactiveRows);
+                selected, selectionWidth, historyUnits, capacityUnits, maxInFlightUnits, inactiveRows, 1, {}, {},
+                wideProbe);
             // No gil_scoped_release call guard: the tuple below is built from the lambda body,
             // which the guard would have left running without the GIL.
             return std::make_tuple(std::move(r.residentOrdinal), std::move(r.entryAge), std::move(r.entryHit),
@@ -2792,7 +2794,7 @@ void KvCacheManagerV2Bindings::initBindings(nb::module_& m)
         },
         nb::arg("resident_ordinal"), nb::arg("entry_age"), nb::arg("num_layers"), nb::arg("entries_per_layer"),
         nb::arg("selected"), nb::arg("selection_width"), nb::arg("history_units"), nb::arg("capacity_units"),
-        nb::arg("max_in_flight_units"), nb::arg("inactive_rows"));
+        nb::arg("max_in_flight_units"), nb::arg("inactive_rows"), nb::arg("wide_probe") = false);
     mIntrospection.def(
         "sparse_resolve_chunks",
         [](std::vector<int32_t> const& residentOrdinal, std::vector<int32_t> const& entryAge, int numLayers,

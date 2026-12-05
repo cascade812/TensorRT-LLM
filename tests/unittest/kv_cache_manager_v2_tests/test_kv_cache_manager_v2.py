@@ -1233,19 +1233,19 @@ class TestSparseCacheReservation(unittest.TestCase):
                     self._manager(max_cached_units, unit_tokens=1)
 
     def test_the_widest_resolvable_cache_is_the_widest_the_manager_accepts(self) -> None:
-        # GLM-5.2 MTP4: five selections of 2048 token units beside 13 in flight. On SM100 the
+        # GLM-5.2 MTP5: six selections of 2048 token units beside 16 in flight. On SM100 the
         # widest cache the probe can name overflows the resolve's shared memory, and the
         # query reports where the manager's own check gives way, in whole 128-unit cells.
         if _shared_memory_per_block_optin() < 227 << 10:
             self.skipTest("sized for the 227 KiB of shared memory a block gets on SM90 and SM100")
-        width, in_flight = 5 * 2048, 13
+        width, in_flight = 6 * 2048, 16
         entries = sparse_resolve_max_cache_entries(width, in_flight)
         self.assertGreaterEqual(entries, width + in_flight)
         self.assertLess(entries, 16256)
         config = dict(
             num_selected_blocks=2048,
             unit_tokens=1,
-            sparse_queries_per_request=5,
+            sparse_queries_per_request=6,
             sparse_max_in_flight_tokens=in_flight,
         )
         widest = entries // 128 * 128
@@ -1263,7 +1263,7 @@ class TestSparseCacheReservation(unittest.TestCase):
             sparse_queries_per_request=8,
             sparse_max_in_flight_tokens=22,
         ).shutdown()
-        self.assertLess(sparse_resolve_max_cache_entries(6 * 2048, in_flight), entries)
+        self.assertLess(sparse_resolve_max_cache_entries(7 * 2048, in_flight), entries)
 
     def test_a_row_too_wide_to_index_fits_no_cache(self) -> None:
         """Rows past the 16-bit miss positions are refused before any arithmetic overflows."""
@@ -2156,6 +2156,58 @@ class TestSparseResolve(unittest.TestCase):
                     result.in_flight_slot,
                     [resident.index(history + i) for i in range(in_flight)],
                 )
+
+    def test_long_ordinals_preserve_hits_misses_and_the_next_write(self) -> None:
+        limit = 1 << 20
+        # These two history units have identical low 18 bits and hash to the same position.
+        low, high = 7, (1 << 18) + 7
+        result = _introspection.sparse_resolve(
+            [low, high, limit, -1, -1, -1],
+            [],
+            1,
+            6,
+            [high, low, limit - 1, -1],
+            4,
+            limit,
+            limit + 1,
+            1,
+            wide_probe=True,
+        )
+        self.assertEqual(result.out_slot[:2], [1, 0])
+        self.assertEqual(result.out_slot[3], -1)
+        self.assertEqual(result.in_flight_slot, [2])
+        self.assertEqual(result.miss_count, [1])
+        self.assertEqual(result.miss_ordinal[0], limit - 1)
+        self.assertEqual(result.resident_ordinal[result.out_slot[2]], limit - 1)
+
+        prepared = _introspection.sparse_resolve(
+            [-1] * 4, [], 1, 4, [], 0, limit, limit + 1, 1, wide_probe=True
+        )
+        self.assertEqual(prepared.resident_ordinal[prepared.in_flight_slot[0]], limit)
+
+    def test_long_mtp3_resolve_fits_all_disjoint_selections_and_pins(self) -> None:
+        if _shared_memory_per_block_optin() < 227 << 10:
+            self.skipTest("sized for the 227 KiB shared-memory block budget on SM90 and SM100")
+        width, in_flight, entries = 4 * 2048, 10, 8256
+        self.assertGreaterEqual(sparse_resolve_max_cache_entries(width, in_flight, True), entries)
+        history = (1 << 20) - in_flight
+        selected = list(range(history - width, history))
+        pinned = list(range(history, history + in_flight))
+        result = _introspection.sparse_resolve(
+            pinned + self._free(entries - in_flight),
+            [],
+            1,
+            entries,
+            selected,
+            width,
+            history,
+            history + in_flight,
+            in_flight,
+            wide_probe=True,
+        )
+        self.assertEqual(result.miss_count, [width])
+        self.assertEqual([result.resident_ordinal[slot] for slot in result.out_slot], selected)
+        self.assertEqual([result.resident_ordinal[slot] for slot in result.in_flight_slot], pinned)
 
     def test_colliding_selections_preserve_slots_and_eviction(self) -> None:
         """Sparse ordinals and padding preserve the same eviction contract."""

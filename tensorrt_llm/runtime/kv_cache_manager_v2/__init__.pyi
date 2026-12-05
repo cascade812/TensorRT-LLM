@@ -482,6 +482,9 @@ class SparseCacheConfig:
     require an independent selection per layer (``selection_id=None``).
     """
 
+    wide_probe: bool = False
+    """Use the long-ordinal sparse probe for this layer."""
+
 class ReusePolicy(enum.IntEnum):
     REQUIRED = 0
     PRIVATE = 1
@@ -593,11 +596,14 @@ def live_slab_bytes() -> int: ...
 # shared memory, and at most the entries the probe can name; 0 when no cache fits beside a row
 # of selection_width selected and max_in_flight_units in-flight units. Asks the device, so a
 # CUDA context must be current.
+SPARSE_MAX_COMPACT_UNIT_ORDINAL: int
 SPARSE_MAX_CACHE_ENTRIES: int
 SPARSE_FLUSH_RANGE_FIELDS: int
 
 def sparse_max_in_flight_units(max_in_flight_tokens: int, unit_tokens: int) -> int: ...
-def sparse_resolve_max_cache_entries(selection_width: int, max_in_flight_units: int) -> int: ...
+def sparse_resolve_max_cache_entries(
+    selection_width: int, max_in_flight_units: int, wide_probe: bool = False
+) -> int: ...
 
 # How the manager backs the host cache tier's memory; the tier does not read it.
 @dataclass(slots=True)
